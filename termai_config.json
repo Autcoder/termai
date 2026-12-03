@@ -1,0 +1,51 @@
+{
+  "default_provider": "lmstudio",
+  "reasoning_effort": "medium",
+  "sentinel": {
+    "enabled": true,
+    "url": "http://127.0.0.1:8765/check",
+    "sentinel_dir": "$HOME/Documents/Coding/Python/MMEC-commander",
+    "auto_approve_threshold": 0.15,
+    "warn_threshold": 0.35,
+    "block_threshold": 0.75
+  },
+  "providers": {
+    "lmstudio": {
+      "base_url": "http://127.0.0.1:1234",
+      "fallback_url": "http://10.18.177.55:1234",
+      "api_key_env": ""
+    },
+    "litellm": {
+      "base_url": "http://127.0.0.1:4000",
+      "api_key_env": "LITEVIRT1",
+      "default_model": "gemini-3.5-flash-lite"
+    },
+    "mistral": {
+      "base_url": "https://api.mistral.ai",
+      "api_key_env": "MISTKEY",
+      "default_model": "mistral-small-latest"
+    },
+    "openrouter": {
+      "base_url": "https://openrouter.ai/api",
+      "api_key_env": "OPENTERM",
+      "default_model": "z-ai/glm-5.3-flash",
+      "reasoning_effort": "low"
+    },
+    "google": {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_env": "GEMTERM",
+      "default_model": "models/gemini-4-hydrogen"
+    }
+  },
+  "models": {
+    "light": "qwen2.5-coder-1.5b-instruct-mlx",
+    "smart": "minicpm5-2b"
+  },
+  "prompts": {
+    "explain": "Explain the output of command: {command}\n{prompt}",
+    "query": "{prompt_text}",
+    "run": "Write a single command to: {user_prompt}\nReturn exactly one command enclosed in code fences:",
+    "edit": "Edit the following code based on the instruction. Only return the updated file content as valid code blocks.\nInstruction: {instruction}\nContent: {content}",
+    "attach": "{query}\nAttached file content:\n{content}"
+  }
+}
