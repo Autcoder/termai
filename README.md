@@ -18,6 +18,18 @@ A fast, zero-dependency Go CLI for terminal AI workflows — from quick question
 
 **Prerequisites:** Go 1.24+
 
+**Optional (recommended):** AgentSentinel ([Repository](https://github.com/Autcoder/AgentSentinel))
+
+### Clone & build
+
+First clone the repository locally:
+
+```bash
+git clone https://github.com/Autcoder/termai.git && cd termai
+```
+
+Then compile the program for your machine:
+
 ```bash
 # Standard build
 go build -o termai .
