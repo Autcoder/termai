@@ -44,6 +44,30 @@ func isTerminal(f *os.File) bool {
 	return (stat.Mode() & os.ModeCharDevice) != 0
 }
 
+var interactiveTTYCheck = defaultIsInteractiveTTY
+
+func defaultIsInteractiveTTY() bool {
+	if quietMode || !isTerminal(os.Stderr) {
+		return false
+	}
+	if isTerminal(os.Stdin) {
+		return true
+	}
+	tty, err := os.Open("/dev/tty")
+	if err == nil {
+		_ = tty.Close()
+		return true
+	}
+	return false
+}
+
+func canPromptInteractively(cf CommonFlags) bool {
+	if cf.Quiet || quietMode {
+		return false
+	}
+	return interactiveTTYCheck()
+}
+
 func stderrColorEnabled() bool {
 	return os.Getenv("NO_COLOR") == "" && isTerminal(os.Stderr)
 }

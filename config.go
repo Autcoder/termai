@@ -90,9 +90,10 @@ type ProviderConfig struct {
 }
 
 type Config struct {
-	ConfigPath      string                    `json:"-"`
-	DefaultProvider string                    `json:"default_provider,omitempty"`
-	ReasoningEffort string                    `json:"reasoning_effort,omitempty"`
+	ConfigPath       string                    `json:"-"`
+	DefaultProvider  string                    `json:"default_provider,omitempty"`
+	FallbackProvider string                    `json:"fallback_provider,omitempty"`
+	ReasoningEffort  string                    `json:"reasoning_effort,omitempty"`
 	Sentinel        SentinelConfig            `json:"sentinel,omitempty"`
 	Providers       map[string]ProviderConfig `json:"providers,omitempty"`
 	Models          Models                    `json:"models"`
@@ -249,6 +250,7 @@ func loadOrInitConfig(path string) (*Config, error) {
 		return nil, err
 	}
 	cfg.Sentinel.applyDefaults()
+	cfg.FallbackProvider = strings.TrimSpace(cfg.FallbackProvider)
 	effort, err := validateReasoningEffort(cfg.ReasoningEffort)
 	if err != nil {
 		return nil, err

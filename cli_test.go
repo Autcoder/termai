@@ -399,3 +399,186 @@ func TestPerProviderReasoningEffort(t *testing.T) {
 		t.Fatalf("expected openrouter reasoning_effort=low, got %v", reloaded.Providers["openrouter"].ReasoningEffort)
 	}
 }
+
+func TestFallbackProviderAutomatic(t *testing.T) {
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	fbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"data":[{"id":"z-ai/glm-5.3-flash"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer fbSrv.Close()
+
+	t.Setenv("TERMAI_SERVER_URL", "")
+	t.Setenv("TEST_FB_KEY", "fb-secret")
+
+	cfg := defaultConfig()
+	cfg.DefaultProvider = "downlocal"
+	cfg.FallbackProvider = "cloudfb"
+	cfg.Providers = map[string]ProviderConfig{
+		"downlocal": {BaseURL: closedURL},
+		"cloudfb": {
+			BaseURL:         fbSrv.URL,
+			APIKeyEnv:       "TEST_FB_KEY",
+			DefaultModel:    "z-ai/glm-5.3-flash",
+			ReasoningEffort: stringPtr("low"),
+		},
+	}
+
+	sess, err := initSession(cfg, CommonFlags{}, cfg.Models.Light)
+	if err != nil {
+		t.Fatalf("expected automatic fallback to succeed, got error: %v", err)
+	}
+	if sess.Endpoint.Name != "cloudfb" || sess.Model != "z-ai/glm-5.3-flash" || sess.Reasoning != "low" {
+		t.Fatalf("unexpected fallback session: %+v", sess)
+	}
+}
+
+func TestFallbackProviderNonTTYAndQuiet(t *testing.T) {
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	t.Setenv("TERMAI_SERVER_URL", "")
+
+	cfg := defaultConfig()
+	cfg.DefaultProvider = "down1"
+	cfg.FallbackProvider = "down2"
+	cfg.Providers = map[string]ProviderConfig{
+		"down1": {BaseURL: closedURL},
+		"down2": {BaseURL: closedURL},
+	}
+
+	prevCheck := interactiveTTYCheck
+	interactiveTTYCheck = func() bool { return false }
+	t.Cleanup(func() { interactiveTTYCheck = prevCheck })
+
+	if _, err := resolveEndpointWithFallback(cfg, CommonFlags{}); err == nil {
+		t.Fatalf("expected error in non-TTY mode when both providers fail")
+	}
+
+	// Even if TTY is true, -q/--quiet suppresses prompting and returns error.
+	interactiveTTYCheck = func() bool { return true }
+	if _, err := resolveEndpointWithFallback(cfg, CommonFlags{Quiet: true}); err == nil {
+		t.Fatalf("expected error in quiet mode when both providers fail")
+	}
+}
+
+func TestFallbackProviderInteractiveSelect(t *testing.T) {
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"data":[{"id":"good-model"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer okSrv.Close()
+
+	t.Setenv("TERMAI_SERVER_URL", "")
+
+	cfg := defaultConfig()
+	cfg.DefaultProvider = "downlocal"
+	cfg.FallbackProvider = ""
+	cfg.Providers = map[string]ProviderConfig{
+		"downlocal": {BaseURL: closedURL},
+		"working":   {BaseURL: okSrv.URL, DefaultModel: "good-model"},
+	}
+
+	prevCheck := interactiveTTYCheck
+	interactiveTTYCheck = func() bool { return true }
+	t.Cleanup(func() { interactiveTTYCheck = prevCheck })
+
+	// Sorted provider names include builtin + custom; find 1-based index of "working"
+	names := sortedProviderNames(allProvidersMap(cfg))
+	workingIdx := -1
+	for i, n := range names {
+		if n == "working" {
+			workingIdx = i + 1
+			break
+		}
+	}
+	if workingIdx < 1 {
+		t.Fatalf("could not find 'working' in provider list")
+	}
+
+	// 1. Explicit -p downlocal unreachable -> user answers "y" and selects "working"
+	setMockTTYInput(t, "y\n"+string(rune('0'+workingIdx))+"\n")
+	if workingIdx >= 10 {
+		setMockTTYInput(t, "y\n"+strings.TrimSpace(func() string {
+			b := []byte{}
+			n := workingIdx
+			for n > 0 {
+				b = append([]byte{byte('0' + n%10)}, b...)
+				n /= 10
+			}
+			return string(b)
+		}())+"\n")
+	}
+	ep, err := resolveEndpointWithFallback(cfg, CommonFlags{Provider: "downlocal"})
+	if err != nil {
+		t.Fatalf("expected interactive re-selection to succeed, got %v", err)
+	}
+	if ep.Name != "working" || ep.DefaultModel != "good-model" {
+		t.Fatalf("unexpected selected endpoint: %+v", ep)
+	}
+
+	// 2. User declines choosing another provider -> returns error
+	setMockTTYInput(t, "n\n")
+	if _, err := resolveEndpointWithFallback(cfg, CommonFlags{Provider: "downlocal"}); err == nil {
+		t.Fatalf("expected error when user declines choosing another provider")
+	}
+}
+
+func TestProviderListingShowsDefaultModel(t *testing.T) {
+	cfg := defaultConfig()
+	if got := formatProviderModel(cfg, ProviderConfig{DefaultModel: "gpt-4o-mini"}); got != "gpt-4o-mini" {
+		t.Fatalf("expected DefaultModel, got %q", got)
+	}
+	if got := formatProviderModel(cfg, ProviderConfig{}); got != "light:qwen2.5-coder-1.5b-instruct-mlx / smart:minicpm5-2b" {
+		t.Fatalf("expected config light/smart fallback, got %q", got)
+	}
+
+	// Capture stderr from printProviders and verify default models appear instead of URLs
+	origStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = origStderr })
+
+	printProviders(cfg)
+	_ = w.Close()
+
+	var buf strings.Builder
+	tmp := make([]byte, 4096)
+	for {
+		n, readErr := r.Read(tmp)
+		if n > 0 {
+			buf.Write(tmp[:n])
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	out := buf.String()
+	openaiModel := cfg.Providers["openai"].DefaultModel
+	anthropicModel := cfg.Providers["anthropic"].DefaultModel
+	if !strings.Contains(out, openaiModel) || !strings.Contains(out, anthropicModel) {
+		t.Fatalf("expected default models (%q, %q) in printProviders output:\n%s", openaiModel, anthropicModel, out)
+	}
+	if strings.Contains(out, "https://api.openai.com") || strings.Contains(out, "http://127.0.0.1:1234") {
+		t.Fatalf("expected URLs not to appear in printProviders output:\n%s", out)
+	}
+}

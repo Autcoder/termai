@@ -268,7 +268,7 @@ func parseCLI(cfg *Config, args []string) (string, CommonFlags, []string, bool, 
 }
 
 func initSession(cfg *Config, cf CommonFlags, defaultTierModel string) (Session, error) {
-	ep, err := resolveEndpoint(cfg, cf)
+	ep, err := resolveEndpointWithFallback(cfg, cf)
 	if err != nil {
 		return Session{}, err
 	}

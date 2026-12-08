@@ -106,6 +106,26 @@ func formatProviderStatus(p ProviderConfig, missingLabel string) string {
 	return fmt.Sprintf("%s%s %s%s", ansiYellow, missingLabel, p.APIKeyEnv, ansiReset)
 }
 
+func formatProviderModel(cfg *Config, p ProviderConfig) string {
+	if m := strings.TrimSpace(p.DefaultModel); m != "" {
+		return m
+	}
+	if cfg != nil {
+		light := strings.TrimSpace(cfg.Models.Light)
+		smart := strings.TrimSpace(cfg.Models.Smart)
+		if light != "" && smart != "" && light != smart {
+			return fmt.Sprintf("light:%s / smart:%s", light, smart)
+		}
+		if light != "" {
+			return light
+		}
+		if smart != "" {
+			return smart
+		}
+	}
+	return "auto"
+}
+
 func printProviders(cfg *Config) {
 	providers := allProvidersMap(cfg)
 	names := sortedProviderNames(providers)
@@ -122,7 +142,7 @@ func printProviders(cfg *Config) {
 		if name == defaultName {
 			marker = "➤ "
 		}
-		fmt.Fprintf(os.Stderr, "  %s%-12s %s (%s)\n", marker, name, p.BaseURL, formatProviderStatus(p, "needs"))
+		fmt.Fprintf(os.Stderr, "  %s%-12s %s (%s)\n", marker, name, formatProviderModel(cfg, p), formatProviderStatus(p, "needs"))
 	}
 }
 
@@ -142,7 +162,7 @@ func interactiveSelectProvider(cfg *Config) string {
 		if name == defaultName {
 			marker = "➤ "
 		}
-		fmt.Fprintf(os.Stderr, "  %d. %s%-12s [%s] (%s)\n", idx+1, marker, name, formatProviderStatus(p, "missing"), p.BaseURL)
+		fmt.Fprintf(os.Stderr, "  %d. %s%-12s [%s] (%s)\n", idx+1, marker, name, formatProviderStatus(p, "missing"), formatProviderModel(cfg, p))
 	}
 
 	for {
@@ -235,10 +255,70 @@ func resolveEndpoint(cfg *Config, cf CommonFlags) (Endpoint, error) {
 	}, nil
 }
 
+func resolveEndpointWithFallback(cfg *Config, cf CommonFlags) (Endpoint, error) {
+	ep, err := resolveEndpoint(cfg, cf)
+	if err == nil && serverReachable(ep.BaseURL, ep.APIKey) {
+		return ep, nil
+	}
+	if err != nil && strings.HasPrefix(err.Error(), "invalid provider") {
+		return Endpoint{}, err
+	}
+
+	primaryErr := err
+	if primaryErr == nil {
+		primaryErr = fmt.Errorf("provider %q (%s) is not reachable", ep.Name, ep.BaseURL)
+	}
+
+	lastErr := primaryErr
+	usingDefault := cf.Provider == "" && !cf.InteractiveProvider && strings.TrimSpace(os.Getenv(envServerURL)) == ""
+	if usingDefault && cfg != nil {
+		fbName := canonicalProviderName(cfg, cfg.FallbackProvider)
+		if fbName != "" && !strings.EqualFold(fbName, ep.Name) {
+			if !cf.Quiet {
+				fmt.Fprintf(os.Stderr, "%s⚠️  %v — falling back to %q%s\n", ansiYellow, primaryErr, fbName, ansiReset)
+			}
+			fbEP, fbErr := resolveEndpoint(cfg, CommonFlags{Provider: fbName})
+			if fbErr == nil && serverReachable(fbEP.BaseURL, fbEP.APIKey) {
+				return fbEP, nil
+			}
+			if fbErr == nil {
+				fbErr = fmt.Errorf("fallback provider %q (%s) is not reachable", fbEP.Name, fbEP.BaseURL)
+			}
+			lastErr = fmt.Errorf("%v; %v", primaryErr, fbErr)
+		}
+	}
+
+	if !canPromptInteractively(cf) {
+		return Endpoint{}, lastErr
+	}
+
+	fmt.Fprintf(os.Stderr, "%s⚠️  %v%s\n", ansiYellow, lastErr, ansiReset)
+	for {
+		if !confirm("Would you like to choose another provider?", false) {
+			return Endpoint{}, lastErr
+		}
+		chosen := interactiveSelectProvider(cfg)
+		chosenEP, chosenErr := resolveEndpoint(cfg, CommonFlags{Provider: chosen})
+		if chosenErr != nil {
+			fmt.Fprintf(os.Stderr, "%s⚠️  %v%s\n", ansiYellow, chosenErr, ansiReset)
+			lastErr = chosenErr
+			continue
+		}
+		if serverReachable(chosenEP.BaseURL, chosenEP.APIKey) {
+			return chosenEP, nil
+		}
+		lastErr = fmt.Errorf("provider %q (%s) is not reachable", chosenEP.Name, chosenEP.BaseURL)
+		fmt.Fprintf(os.Stderr, "%s⚠️  %v%s\n", ansiYellow, lastErr, ansiReset)
+	}
+}
+
 func serverReachable(baseURL, apiKey string) bool {
 	req, err := newAuthRequest(context.Background(), "GET", endpointURL(baseURL, modelsEndpoint), nil, apiKey)
 	if err != nil {
 		return false
+	}
+	if u, uErr := url.Parse(baseURL); uErr == nil && strings.EqualFold(u.Hostname(), "api.anthropic.com") {
+		req.Header.Set("anthropic-version", "2023-06-01")
 	}
 	resp, err := probeHTTPClient.Do(req)
 	if err != nil {

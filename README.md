@@ -5,7 +5,7 @@ A fast, zero-dependency Go CLI for terminal AI workflows — from quick question
 ## Features
 
 - **Zero third-party Go dependencies** — built purely on the Go 1.24 standard library.
-- **11 built-in providers + ad-hoc URLs** — works with local servers (`lmstudio`, `ollama`, `litellm`) and cloud APIs (`openai`, `anthropic`/`claude`, `google`/`gemini`, `mistral`, `openrouter`, `deepseek`, `groq`, `xai`), plus any OpenAI-compatible URL.
+- **11 built-in providers + ad-hoc URLs** — works with local servers (`lmstudio`, `ollama`, `litellm`) and cloud APIs (`openai`, `anthropic`/`claude`, `google`/`gemini`, `mistral`, `openrouter`, `deepseek`, `groq`, `xai`), plus any OpenAI-compatible URL. Supports automatic `fallback_provider` failover and interactive provider re-selection in TTY sessions when an endpoint is unreachable.
 - **Flags anywhere** — pass `-p`, `-m`, `-r`, `-y`, `-q`, `--config`, etc. before, between, or after the subcommand and arguments (use `--` to stop flag parsing).
 - **Per-provider `reasoning_effort`** — supports `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` globally or per provider (automatically omitted for `api.anthropic.com` or when set to `""`).
 - **Unix-pipe friendly** — banners, spinners, diffs, thinking tokens, and prompts go to `stderr`; model output goes to `stdout`. Respects `NO_COLOR` and `-q` / `--quiet` / `--raw`.
@@ -176,6 +176,7 @@ If no config file exists at the resolved location, `termai` initializes one with
 ```json
 {
   "default_provider": "lmstudio",
+  "fallback_provider": "openrouter",
   "reasoning_effort": "medium",
   "sentinel": {
     "enabled": true,

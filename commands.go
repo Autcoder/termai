@@ -481,6 +481,11 @@ func cmdDoctor(cfg *Config, cf CommonFlags, configPath string) error {
 	fmt.Println("-------------")
 	fmt.Printf("Config path:      %s\n", configPath)
 	fmt.Printf("Default provider: %s\n", cfg.DefaultProvider)
+	fbProvider := cfg.FallbackProvider
+	if fbProvider == "" {
+		fbProvider = "(none)"
+	}
+	fmt.Printf("Fallback provider: %s\n", fbProvider)
 	fmt.Printf("Reasoning effort: %s\n", cfg.ReasoningEffort)
 	fmt.Printf("Light model:      %s\n", cfg.Models.Light)
 	fmt.Printf("Smart model:      %s\n", cfg.Models.Smart)
